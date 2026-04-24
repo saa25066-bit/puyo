@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ぷよドン ARアドベンチャー ✨大軍勢 Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=DotGothic16&display=swap');
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+            background-color: #000; font-family: 'DotGothic16', sans-serif;
+            user-select: none; -webkit-user-select: none;
+        }
+
+        #video-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+        video { width: 100%; height: 100%; object-fit: cover; }
+
+        #ui-layer {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 3;
+            display: flex; flex-direction: column; justify-content: space-between; pointer-events: none;
+        }
+
+        .interactive { pointer-events: auto; }
+
+        .pixel-window {
+            background: white; border: 4px solid #333;
+            box-shadow: inset -4px -4px 0px #bbb, 4px 4px 0px rgba(0,0,0,0.2);
+            position: relative;
+        }
+
+        .pixel-window::before {
+            content: ''; position: absolute; top: -4px; left: -4px; right: -4px; bottom: -4px;
+            border: 2px solid white; pointer-events: none;
+        }
+
+        @keyframes puyo-float-walk {
+            0% { transform: translate(0, 0) scale(var(--puyo-scale, 1)) rotate(-2deg); }
+            50% { transform: translate(0, -10px) scale(var(--puyo-scale, 1)) rotate(2deg); }
+            100% { transform: translate(0, 0) scale(var(--puyo-scale, 1)) rotate(-2deg); }
+        }
+
+        .puyo-character {
+            animation: puyo-float-walk 4s ease-in-out infinite;
+            filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.8));
+            transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .dragon-entity {
+            position: absolute;
+            animation: dragon-spawn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            pointer-events: auto; cursor: pointer; transition: filter 0.1s, top 0.5s, left 0.5s, transform 0.3s;
+            z-index: 2;
+        }
+
+        .dragon-entity.hit { filter: brightness(2) saturate(2); transform: scale(0.95); }
+
+        @keyframes dragon-spawn {
+            from { transform: scale(0) rotate(180deg); opacity: 0; }
+            to { transform: scale(var(--s)) rotate(0deg); opacity: 1; }
+        }
+
+        .hp-container {
+            position: absolute; top: -35px; left: 50%; transform: translateX(-50%);
+            width: 80px; height: 10px; background: #222; border: 2px solid #fff; pointer-events: none;
+        }
+
+        .hp-bar { height: 100%; background: linear-gradient(to right, #ff4d4d, #990000); width: 100%; transition: width 0.1s; }
+
+        .lvl-tag {
+            background: linear-gradient(to bottom, #444, #000); color: white;
+            padding: 2px 8px; font-size: 14px; position: absolute; top: -65px;
+            left: 50%; transform: translateX(-50%); border: 2px solid #fff;
+            pointer-events: none; white-space: nowrap; z-index: 10;
+        }
+
+        .drop-item {
+            position: absolute; animation: item-drop 0.6s ease-out forwards;
+            pointer-events: auto; font-size: 40px; cursor: pointer;
+            filter: drop-shadow(2px 2px 0 #fff); z-index: 5;
+        }
+
+        @keyframes item-drop {
+            0% { transform: translateY(-50px) scale(0); opacity: 0; }
+            50% { transform: translateY(-70px) scale(1.2); opacity: 1; }
+            100% { transform: translateY(0) scale(1); opacity: 1; }
+        }
+
+        #inventory-modal {
+            display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 85%; max-height: 70%; z-index: 100;
+        }
+
+        .item-slot {
+            width: 60px; height: 60px; border: 3px solid #333;
+            display: flex; align-items: center; justify-content: center;
+            background: #f0f0f0; font-size: 30px; cursor: pointer;
+        }
+
+        .particle {
+            position: fixed; pointer-events: none; font-size: 30px; z-index: 10;
+            animation: particle-up 1.2s ease-out forwards;
+        }
+
+        @keyframes particle-up {
+            0% { transform: translateY(0) scale(0.5); opacity: 1; }
+            100% { transform: translateY(-200px) scale(2); opacity: 0; }
+        }
+
+        #ending-screen {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.95);
+            z-index: 1000; color: white; flex-direction: column;
+            align-items: center; justify-content: center; text-align: center;
+        }
+
+        .lvl-up-flash {
+            position: fixed; inset: 0; background: white; z-index: 2000;
+            pointer-events: none; opacity: 0; transition: opacity 0.3s;
+        }
+
+        #main-dialogue {
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            cursor: pointer;
+        }
+        #main-dialogue.hidden-box {
+            opacity: 0;
+            transform: translateY(10px);
+            pointer-events: none;
+        }
+
+        .side-btn {
+            width: 64px; height: 64px;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.2);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="video-container">
+        <video id="camera-stream" autoplay playsinline></video>
+    </div>
+
+    <div id="lvl-up-flash" class="lvl-up-flash"></div>
+
+    <!-- 終了画面 -->
+    <div id="ending-screen" class="p-6 text-gray-800">
+        <div class="pixel-window p-6 w-full max-w-xs">
+            <h2 class="text-2xl font-bold mb-4">👑 伝説達成 👑</h2>
+            <p class="text-sm mb-6">すべての 巨大龍を<br>討ち果たした！</p>
+            <div class="text-5xl mb-6">🐉✨💎</div>
+            <button onclick="location.reload()" class="pixel-window px-4 py-2 bg-yellow-400 font-bold active:scale-95 interactive">最初から</button>
+        </div>
+    </div>
+
+    <!-- UI層 -->
+    <div id="ui-layer" class="p-4">
+        <div class="flex justify-between items-start">
+            <div class="pixel-window p-3 flex items-center space-x-3 w-48">
+                <div id="puyo-lvl-badge" class="w-12 h-12 bg-pink-100 border-2 border-pink-800 flex flex-col items-center justify-center">
+                    <span class="text-[8px] font-bold">LV.</span>
+                    <span id="puyo-level" class="text-lg font-bold leading-none">1</span>
+                </div>
+                <div class="overflow-hidden">
+                    <h1 class="text-gray-800 font-bold text-[10px] truncate">キミの成長</h1>
+                    <div id="fruit-count-display" class="text-[9px] text-pink-600 font-bold font-mono">NEXT LV: 🍎 0/50</div>
+                </div>
+            </div>
+            
+            <div class="flex flex-col space-y-2">
+                <div id="target-level-display" class="pixel-window p-2 text-[12px] text-red-600 font-bold font-mono">
+                    ターゲット: Lv.1
+                </div>
+                <div id="dragon-counter" class="pixel-window p-2 text-[10px] text-gray-700 font-bold">
+                    討伐 🐲 0
+                </div>
+            </div>
+        </div>
+
+        <!-- ドラゴン表示エリア -->
+        <div id="dragon-field" class="fixed inset-0 pointer-events-none"></div>
+
+        <!-- ぷよドン本体 -->
+        <div class="flex-grow flex items-center justify-center relative">
+            <div id="puyo-container" class="interactive relative w-64 h-64 flex items-center justify-center">
+                <div id="puyo-body" class="puyo-character w-full h-full relative flex items-center justify-center">
+                    <svg viewBox="0 0 200 200" class="w-full h-full">
+                        <defs>
+                            <radialGradient id="bodyGradient">
+                                <stop offset="0%" stop-color="#fff9f9" />
+                                <stop offset="70%" stop-color="#ffccff" />
+                                <stop offset="100%" stop-color="#ff99cc" />
+                            </radialGradient>
+                        </defs>
+                        <path d="M40,140 Q20,100 40,60 Q60,20 100,20 Q140,20 160,60 Q180,100 160,140 Q140,180 100,180 Q60,180 40,140" fill="url(#bodyGradient)" opacity="0.9" stroke="#ff66aa" stroke-width="2" />
+                        <circle cx="75" cy="85" r="7" fill="#333" />
+                        <circle cx="125" cy="85" r="7" fill="#333" />
+                        <rect x="90" y="115" width="20" height="4" rx="2" fill="#ff66aa" />
+                        <rect x="70" y="25" width="60" height="10" fill="#66ffff" stroke="#333" stroke-width="2" />
+                    </svg>
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-4">
+            <div id="main-dialogue" class="pixel-window p-4 h-24 text-gray-800 text-[11px] overflow-hidden leading-relaxed interactive">
+                <span id="dialogue-text">敵を たくさん よんで 乱戦だ！<br>次々と 倒して レベルを 上げよう。</span>
+                <div class="text-right mt-1 text-[8px] text-gray-400 animate-pulse">タップで閉じる</div>
+            </div>
+
+            <div class="flex justify-between items-end pb-4">
+                <button id="btn-inventory" class="interactive side-btn pixel-window bg-white active:bg-gray-100">
+                    <span class="text-2xl">🎒</span>
+                    <span class="text-[8px] font-bold text-gray-600">もちもの</span>
+                </button>
+
+                <button id="btn-attack" class="interactive w-20 h-20 pixel-window bg-red-600 border-red-900 flex flex-col items-center justify-center shadow-lg active:scale-95">
+                    <span class="text-2xl text-white">⚔️</span>
+                    <span id="call-text" class="text-[10px] text-white font-bold">敵をよぶ</span>
+                </button>
+
+                <button id="btn-move" class="interactive side-btn pixel-window bg-white active:bg-gray-100">
+                    <span class="text-2xl">🏃‍♂️</span>
+                    <span class="text-[8px] font-bold text-gray-600">いどう</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- もちものモーダル -->
+    <div id="inventory-modal" class="pixel-window p-5 interactive">
+        <div class="flex justify-between items-center mb-4 border-b-4 border-gray-800 pb-2">
+            <h2 class="font-bold text-lg text-gray-800">🎒 もちもの</h2>
+            <button id="close-inventory" class="pixel-window px-3 py-1 bg-gray-200 text-xs font-bold text-gray-800">とじる</button>
+        </div>
+        <div id="inventory-list" class="grid grid-cols-4 gap-3 overflow-y-auto max-h-60 p-1"></div>
+    </div>
+
+    <script>
+        const video = document.getElementById('camera-stream');
+        const dragonField = document.getElementById('dragon-field');
+        const inventoryList = document.getElementById('inventory-list');
+        const puyoBody = document.getElementById('puyo-body');
+        const dialogueBox = document.getElementById('main-dialogue');
+        const dialogueText = document.getElementById('dialogue-text');
+        
+        const fruits = ['🍎', '🍌', '🍇', '🍒', '🍑', '🍐', '🍓', '🍊'];
+        let inventory = [];
+        let dragonKills = 0;
+        let currentDragonLevel = 1;
+        
+        let puyoLevel = 1;
+        let fruitsEatenTotal = 0;
+        let puyoSize = 1.0;
+        const FRUITS_PER_LEVEL = 50;
+        const MAX_DRAGONS = 5; // 最大同時出現数を5に変更
+
+        let isGameOver = false;
+
+        function showMessage(text) {
+            dialogueText.innerHTML = text;
+            dialogueBox.classList.remove('hidden-box');
+        }
+
+        dialogueBox.onclick = () => {
+            dialogueBox.classList.add('hidden-box');
+        };
+
+        function spawnDragon(levelOverride = null) {
+            if (isGameOver) return;
+            if (dragonField.querySelectorAll('.dragon-entity').length >= MAX_DRAGONS) return;
+
+            const dragon = document.createElement('div');
+            dragon.className = 'dragon-entity interactive';
+            
+            // 出現レベルの決定（現在のレベルを基本に少しバラつかせる）
+            const lvl = levelOverride || currentDragonLevel;
+            let maxHp = Math.floor(Math.pow(lvl, 1.2) + 2);
+            if(lvl >= 100) maxHp = 5000;
+            let currentHp = maxHp;
+
+            const baseSize = 110; // 少しだけ小さくして画面内の多さを確保
+            const sizeScale = 0.8 + (lvl / 40); 
+            const actualSize = baseSize * sizeScale;
+            
+            const setPos = (el) => {
+                const x = Math.random() * (window.innerWidth - actualSize);
+                const y = 80 + Math.random() * (window.innerHeight - 350);
+                el.style.left = `${x}px`;
+                el.style.top = `${y}px`;
+            };
+            setPos(dragon);
+            
+            dragon.style.setProperty('--s', sizeScale);
+            dragon.style.width = `${actualSize}px`;
+            dragon.style.height = `${actualSize}px`;
+
+            let color = '#ff4444';
+            if(lvl >= 10) color = '#44cc44';
+            if(lvl >= 20) color = '#4444ff';
+            if(lvl >= 40) color = '#cc44cc';
+            if(lvl >= 70) color = '#333333';
+            if(lvl >= 100) color = '#FFD700';
+
+            dragon.innerHTML = `
+                <div class="lvl-tag font-bold">Lv.${lvl}</div>
+                <div class="hp-container"><div class="hp-bar" style="width: 100%"></div></div>
+                <svg viewBox="0 0 100 100" style="width:100%; height:100%; filter: drop-shadow(0 0 20px ${color});">
+                    <path d="M20,80 Q10,50 30,30 Q50,10 80,20 Q90,50 70,80 Q50,90 20,80" fill="${color}" stroke="#000" stroke-width="2"/>
+                    <circle cx="65" cy="40" r="6" fill="white"/>
+                    <circle cx="67" cy="40" r="3" fill="black"/>
+                    <path d="M25,35 L5,15 M35,25 L20,5" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M60,70 Q70,80 80,70" fill="none" stroke="#000" stroke-width="2" />
+                </svg>
+            `;
+
+            dragon.onclick = (e) => {
+                if (isGameOver) return;
+                currentHp--;
+                const hpBar = dragon.querySelector('.hp-bar');
+                if (hpBar) hpBar.style.width = `${(currentHp / maxHp) * 100}%`;
+                dragon.classList.add('hit');
+                setTimeout(() => dragon.classList.remove('hit'), 50);
+
+                if (currentHp <= 0) {
+                    dragon.onclick = null;
+                    dragon.style.transform = "scale(0) rotate(360deg)";
+                    dragon.style.opacity = "0";
+                    setTimeout(() => {
+                        const lastX = parseFloat(dragon.style.left);
+                        const lastY = parseFloat(dragon.style.top);
+                        dragon.remove();
+                        dragonKills++;
+                        document.getElementById('dragon-counter').innerText = `討伐 🐲 ${dragonKills}`;
+                        dropItem(lastX + actualSize/2, lastY + actualSize/2);
+                        
+                        // 倒した敵が現在のターゲットレベル以上ならレベルアップ
+                        if (lvl >= currentDragonLevel) {
+                            if (currentDragonLevel >= 100) {
+                                endGame();
+                            } else {
+                                currentDragonLevel++;
+                                updateTargetDisplay();
+                                showMessage(`Lv.${lvl} を 撃破！<br>敵の レベルが 上がったぞ。`);
+                            }
+                        }
+                        
+                        // 倒したあとに自動で補充（ランダムなタイミング）
+                        setTimeout(() => spawnDragon(), 1000);
+                    }, 500);
+                }
+            };
+            dragonField.appendChild(dragon);
+        }
+
+        function updateTargetDisplay() {
+            const el = document.getElementById('target-level-display');
+            if (el) el.innerText = `ターゲット: Lv.${currentDragonLevel}`;
+        }
+
+        function dropItem(x, y) {
+            const item = document.createElement('div');
+            const fruit = fruits[Math.floor(Math.random() * fruits.length)];
+            item.className = 'drop-item interactive';
+            item.innerHTML = fruit;
+            item.style.left = `${x - 20}px`; item.style.top = `${y - 20}px`;
+            item.onclick = () => {
+                item.remove();
+                inventory.push(fruit);
+                updateInventoryUI();
+            };
+            dragonField.appendChild(item);
+            setTimeout(() => { if(item.parentNode) item.remove(); }, 10000);
+        }
+
+        function updateInventoryUI() {
+            inventoryList.innerHTML = '';
+            if (inventory.length === 0) {
+                inventoryList.innerHTML = '<div class="col-span-4 text-center text-gray-400 py-10 text-xs">カバンは 空だ</div>';
+                return;
+            }
+            inventory.forEach((item, index) => {
+                const slot = document.createElement('div');
+                slot.className = 'item-slot interactive pixel-window';
+                slot.innerHTML = item;
+                slot.onclick = () => eatFruit(index);
+                inventoryList.appendChild(slot);
+            });
+        }
+
+        function eatFruit(index) {
+            const fruit = inventory[index];
+            inventory.splice(index, 1);
+            updateInventoryUI();
+            fruitsEatenTotal++;
+            updatePuyoStats();
+            puyoSize += 0.005; 
+            puyoBody.style.setProperty('--puyo-scale', puyoSize);
+            if (fruitsEatenTotal > 0 && fruitsEatenTotal % FRUITS_PER_LEVEL === 0) {
+                levelUpPuyo();
+            }
+            createParticle('✨', window.innerWidth/2, window.innerHeight/2);
+        }
+
+        function updatePuyoStats() {
+            const progress = fruitsEatenTotal % FRUITS_PER_LEVEL;
+            document.getElementById('fruit-count-display').innerText = `NEXT LV: 🍎 ${progress}/${FRUITS_PER_LEVEL}`;
+            document.getElementById('puyo-level').innerText = puyoLevel;
+        }
+
+        function levelUpPuyo() {
+            puyoLevel++;
+            puyoSize += 0.1;
+            puyoBody.style.setProperty('--puyo-scale', puyoSize);
+            const flash = document.getElementById('lvl-up-flash');
+            flash.style.opacity = '0.8';
+            setTimeout(() => flash.style.opacity = '0', 300);
+            showMessage(`✨ ぷよドン レベル ${puyoLevel}! ✨`);
+        }
+
+        function createParticle(char, x, y) {
+            const p = document.createElement('div');
+            p.className = 'particle';
+            p.innerHTML = char;
+            p.style.left = `${x}px`; p.style.top = `${y}px`;
+            document.body.appendChild(p);
+            setTimeout(() => p.remove(), 1200);
+        }
+
+        function endGame() {
+            isGameOver = true;
+            document.getElementById('ending-screen').style.display = 'flex';
+            dragonField.innerHTML = '';
+        }
+
+        document.getElementById('btn-inventory').onclick = () => {
+            updateInventoryUI();
+            document.getElementById('inventory-modal').style.display = 'block';
+        };
+        document.getElementById('close-inventory').onclick = () => {
+            document.getElementById('inventory-modal').style.display = 'none';
+        };
+
+        // 敵をよぶボタン: 一気に最大数まで出す
+        document.getElementById('btn-attack').onclick = () => {
+            if (isGameOver) return;
+            const currentCount = dragonField.querySelectorAll('.dragon-entity').length;
+            const need = MAX_DRAGONS - currentCount;
+            
+            if (need > 0) {
+                showMessage(`${need} 体の 敵が 現れた！`);
+                for(let i=0; i<need; i++) {
+                    setTimeout(() => spawnDragon(), i * 200);
+                }
+            } else {
+                showMessage("これ以上 呼べないぞ！<br>目の前の 敵を 倒せ！");
+            }
+        };
+
+        document.getElementById('btn-move').onclick = () => {
+            if (isGameOver) return;
+            dragonField.innerHTML = '';
+            showMessage("別の 場所へ 移動した！");
+            createParticle('🏃‍♂️', window.innerWidth/2, window.innerHeight/2);
+            // 移動したあとに新しい敵を数体出す
+            setTimeout(() => {
+                for(let i=0; i<3; i++) spawnDragon();
+            }, 500);
+        };
+
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                video.srcObject = stream;
+            } catch (err) { console.log("Camera off"); }
+        }
+
+        window.onload = () => {
+            startCamera();
+            updatePuyoStats();
+            updateTargetDisplay();
+            // 初回は3体ほど出現させる
+            for(let i=0; i<3; i++) setTimeout(() => spawnDragon(), i * 300);
+        };
+    </script>
+</body>
+</html>
